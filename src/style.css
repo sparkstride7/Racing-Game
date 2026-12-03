@@ -389,6 +389,252 @@ body:not(.playing) #touch-controls {
 #start-screen.ready .prompt {
   display: none;
 }
+
+/* ---------- Car selection (after RACE; replaces the RACE / FREE DRIVE buttons) ---------- */
+/* A glass panel at the bottom: the chosen car's number, name and colour, the six cars, then START RACE.
+   The real 3D car is shown in the free space above it (the camera frames it there). */
+.car-select {
+  --car-colour: var(--accent);
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.car-select-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.car-info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.car-info-number {
+  min-width: 52px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--car-colour);
+  color: #0b0f17;
+  font-size: 24px;
+  font-weight: 900;
+  font-style: italic;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85) inset;
+}
+.car-info-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.car-info-name {
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.car-info-detail {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+.car-options {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+.car-option {
+  --car-colour: #888;
+  min-width: 0;
+  min-height: 64px;
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  opacity: 0.78;
+}
+.car-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--car-colour);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
+}
+.car-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+.car-number {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+/* The chosen car: full strength, a white outline and a ring in the car's own colour. */
+.car-option[aria-checked='true'] {
+  opacity: 1;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 3px var(--car-colour), 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.car-rotate-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.car-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+.car-actions .btn {
+  min-height: 46px;
+  min-width: 110px;
+  font-size: 16px;
+}
+#car-start {
+  min-width: 190px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 1px;
+}
+/* While choosing: the help text and subtitle make way so the car stays visible; drag anywhere to turn it. */
+#start-screen.choosing .help,
+#start-screen.choosing .subtitle {
+  display: none;
+}
+#start-screen.choosing {
+  cursor: grab;
+}
+#start-screen.choosing .btn {
+  cursor: pointer;
+}
+/* Phone held upright: the six cars in two rows of three; the two buttons share the panel's width. */
+@media (orientation: portrait) {
+  .car-options {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .car-option {
+    min-height: 56px;
+  }
+  .car-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  #car-start {
+    flex-grow: 1.6;
+    min-width: 0;
+  }
+}
+/* Short upright screens (e.g. iPhone SE): the panel title and the drag hint make way so the car keeps its room. */
+@media (orientation: portrait) and (max-height: 700px) {
+  .car-select-title,
+  .car-rotate-hint {
+    display: none;
+  }
+  .car-select {
+    gap: 8px;
+    padding: 10px;
+  }
+  .car-option {
+    min-height: 50px;
+    padding: 5px 4px;
+    gap: 2px;
+  }
+  .car-swatch {
+    width: 18px;
+    height: 18px;
+  }
+  #car-start {
+    white-space: nowrap;
+    font-size: 15px;
+    letter-spacing: 0.5px;
+  }
+}
+/* Short screens (phone held sideways): compact, the title and logo make way, so the car stays in view. */
+@media (max-height: 420px) {
+  #start-screen.choosing .start-top,
+  .car-select-title {
+    display: none;
+  }
+  /* The panel sits at the bottom in two rows (the cars; then the chosen car and the buttons side by side). */
+  #start-screen.choosing .start-card {
+    justify-content: flex-end;
+  }
+  .car-select {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'options options'
+      'info actions';
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 10px;
+    width: min(640px, calc(100vw - 32px));
+  }
+  .car-options {
+    grid-area: options;
+  }
+  .car-info {
+    grid-area: info;
+    justify-content: flex-start;
+  }
+  .car-actions {
+    grid-area: actions;
+  }
+  .car-info-number {
+    font-size: 18px;
+    min-width: 42px;
+    padding: 4px 8px;
+  }
+  .car-info-name {
+    font-size: 17px;
+  }
+  .car-info-detail {
+    font-size: 12px;
+  }
+  .car-option {
+    min-height: 44px;
+    padding: 4px 2px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 2px 5px;
+  }
+  .car-swatch {
+    width: 14px;
+    height: 14px;
+  }
+  .car-name {
+    font-size: 12px;
+  }
+  .car-number {
+    font-size: 11px;
+  }
+  .car-rotate-hint {
+    display: none;
+  }
+  .car-actions .btn {
+    min-height: 44px;
+    min-width: 90px;
+  }
+  #car-start {
+    min-width: 150px;
+  }
+}
+
 #start-screen {
   cursor: default;
 }

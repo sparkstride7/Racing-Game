@@ -8,7 +8,7 @@ import { PLAYER_STYLE, type CarStyle } from '../vehicle/CarModel';
 import type { Circuit } from '../world/Circuit';
 import { AIDriver, type Traffic } from './AIDriver';
 import { RacingLine } from './RacingLine';
-import { OPPONENTS } from './roster';
+import { OPPONENTS, type Opponent } from './roster';
 import { TrackProgress } from './TrackProgress';
 
 export type RacePhase = 'countdown' | 'racing' | 'finished';
@@ -58,6 +58,10 @@ export class Race {
     private readonly circuit: Circuit,
     playerCar: Car,
     laps = RACE.laps,
+    /** The player's car look (the car chosen on the car-selection screen). */
+    playerStyle: CarStyle = PLAYER_STYLE,
+    /** The five opponents (with the swap applied when the player drives one of their cars). */
+    opponents: Opponent[] = OPPONENTS,
   ) {
     this.laps = laps;
     this.line = new RacingLine(circuit.path);
@@ -68,8 +72,8 @@ export class Race {
     const aiSlots = slots.filter((s) => s !== playerSlot);
     const rand = seededRandom(99);
 
-    this.addRacer('You', PLAYER_STYLE, true, playerCar, playerSlot, 0.15);
-    OPPONENTS.forEach((opponent, i) => {
+    this.addRacer('You', playerStyle, true, playerCar, playerSlot, 0.15);
+    opponents.forEach((opponent, i) => {
       const car = new Car(world, opponent.style);
       scene.add(car.object);
       this.opponentCars.push(car);

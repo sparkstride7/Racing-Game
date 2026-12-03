@@ -32,9 +32,11 @@ export class Car {
   readonly body: RigidBody;
   private readonly vehicle: DynamicRayCastVehicleController;
   /** The built-in car (used when the 3D model files are not loaded), or null. */
-  private readonly model: CarModel | null = null;
+  private model: CarModel | null = null;
   /** The 3D model car with its three detail levels, or null. */
-  private readonly glb: GlbCarModel | null = null;
+  private glb: GlbCarModel | null = null;
+  /** The car's look: model, paint, wheels and race number (the player's car can switch it on the car-selection screen). */
+  private currentStyle: CarStyle;
 
   private steerAngle = 0;
   private upsideDownTime = 0;
@@ -57,6 +59,7 @@ export class Car {
   onAutoReset: (() => void) | null = null;
 
   constructor(world: World, style: CarStyle = PLAYER_STYLE) {
+    this.currentStyle = style;
     // Physics body. Mass and balance are set by hand so we control the centre of mass.
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setAdditionalMassProperties(
@@ -100,24 +103,74 @@ export class Car {
       this.vehicle.setWheelFrictionSlip(i, w.front ? CAR.frontGrip : CAR.rearGrip);
     });
 
-    // 3D model. It sits lower than the physics origin (which is at axle height + suspension).
-    // Use the loaded model file for this car's body if there is one, otherwise the built-in car.
-    const template = getCarTemplate(style.body ?? 'exotic');
+    this.showLook();
+  }
+
+  /**
+   * Switches which car this looks like (the player's car on the car-selection screen): model, paint, wheels and
+   * race number. Only the 3D model is swapped: the physics body, its position and its speed are not touched
+   * (all six cars drive the same).
+   */
+  setStyle(style: CarStyle) {
+    if (style === this.currentStyle) return;
+    this.removeLook();
+    this.currentStyle = style;
+    this.showLook();
+  }
+
+  get style() {
+    return this.currentStyle;
+  }
+
+  /**
+   * Builds the 3D model: the loaded model file for this car's body if there is one, otherwise the built-in car.
+   * It sits lower than the physics origin (which is at axle height + suspension).
+   */
+  private showLook() {
+    const template = getCarTemplate(this.currentStyle.body ?? 'exotic');
     if (template) {
-      this.glb = new GlbCarModel(template, style);
+      this.glb = new GlbCarModel(template, this.currentStyle);
       this.glb.root.position.y = -MODEL_GROUND_OFFSET;
       this.object.add(this.glb.root);
     } else {
-      this.model = createCarModel(style);
-      this.model.body.position.y = -MODEL_GROUND_OFFSET;
-      this.object.add(this.model.body);
-      this.model.wheels.forEach((wheel) => this.object.add(wheel.pivot));
+      this.showCodeBuiltCar(createCarModel(this.currentStyle));
     }
   }
 
-  /** Which 3D model this car shows ('model' = loaded model file, 'built-in' = code-built car), and its detail level. */
+  private showCodeBuiltCar(model: CarModel) {
+    this.model = model;
+    model.body.position.y = -MODEL_GROUND_OFFSET;
+    this.object.add(model.body);
+    model.wheels.forEach((wheel) => this.object.add(wheel.pivot));
+  }
+
+  private removeLook() {
+    if (this.glb) {
+      this.object.remove(this.glb.root);
+      this.glb.dispose();
+      this.glb = null;
+    }
+    if (this.model) {
+      this.object.remove(this.model.body, ...this.model.wheels.map((w) => w.pivot));
+      disposeMaterials(this.model); // the built-in car's shapes are shared by all cars, so only its colours are freed
+      this.model = null;
+    }
+  }
+
+  /**
+   * What this car shows: 'model' = a loaded model file, 'built-in' = the simple code-built car (when the model files
+   * are not loaded); which model (body), paint and race number; its detail level; and whether race numbers are drawn.
+   */
   get visualInfo() {
-    return this.glb ? { kind: 'model' as const, level: this.glb.currentLevel } : { kind: 'built-in' as const, level: 0 };
+    const s = this.currentStyle;
+    return {
+      kind: this.glb ? ('model' as const) : ('built-in' as const),
+      body: s.body ?? 'exotic',
+      paint: s.paint,
+      number: s.number ?? null,
+      level: this.glb ? this.glb.currentLevel : 0,
+      numbers: !!this.object.getObjectByName('Race_Numbers'),
+    };
   }
 
   /** Places the car (used at the start and when resetting). */
@@ -239,7 +292,7 @@ export class Car {
   dispose(world: World) {
     world.removeVehicleController(this.vehicle);
     world.removeRigidBody(this.body);
-    this.glb?.dispose();
+    this.removeLook();
   }
 
   /** Called after each physics step. */
@@ -281,5 +334,18 @@ export class Car {
     const r = this.body.rotation();
     this.currPos.set(p.x, p.y, p.z);
     this.currQuat.set(r.x, r.y, r.z, r.w);
+  }
+}
+
+/** Frees a code-built car's materials (not its shapes, which are shared). */
+function disposeMaterials(model: CarModel) {
+  for (const root of [model.body, ...model.wheels.map((w) => w.pivot)]) {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.map?.dispose();
+      material.dispose();
+    });
   }
 }

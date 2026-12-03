@@ -11,7 +11,8 @@ import { PauseMenu } from '../ui/PauseMenu';
 import { RaceHud } from '../ui/RaceHud';
 import { SoundControls } from '../ui/SoundControls';
 import { Car } from '../vehicle/Car';
-import { PLAYER_STYLE } from '../vehicle/CarModel';
+import { loadCarChoice, saveCarChoice } from '../vehicle/playerCar';
+import { carById, opponentsFor, type CarId } from '../race/roster';
 import { Environment } from '../world/Environment';
 import { Circuit } from '../world/Circuit';
 import { Physics } from './Physics';
@@ -44,6 +45,8 @@ export class Game {
   /** Set when the screen size changes while paused, so the frozen picture is drawn again at the new size. */
   private redrawWhilePaused = false;
   private pauseMenu!: PauseMenu;
+  /** The player's car: one of the six, chosen on the car-selection screen and remembered on this device. */
+  private carChoice: CarId = loadCarChoice();
   private miniMap!: MiniMap;
   private race: Race | null = null;
   private raceHud!: RaceHud;
@@ -84,7 +87,7 @@ export class Game {
     // Let the player know the simpler built-in cars are in use (downloads failed, timed out, or ?cars=builtin).
     document.getElementById('cars-note')?.toggleAttribute('hidden', this.carModelsLoaded);
 
-    this.car = new Car(this.physics.world);
+    this.car = new Car(this.physics.world, carById(this.carChoice).style);
     this.car.setSpawn(this.track.spawnPosition, this.track.spawnHeading);
     this.scene.add(this.car.object);
 
@@ -132,8 +135,19 @@ export class Game {
     this.started = false;
     this.mode = null;
     this.car.setSpawn(this.track.spawnPosition, this.track.spawnHeading);
+    this.car.setStyle(carById(this.carChoice).style);
     this.chaseCamera.showcase();
-    this.hud.showMenu((mode) => this.startMode(mode));
+    this.hud.showMenu((mode) => this.startMode(mode), {
+      current: () => this.carChoice,
+      preview: (id) => this.car.setStyle(carById(id).style),
+      confirm: (id) => {
+        this.carChoice = id;
+        saveCarChoice(id);
+        this.car.setStyle(carById(id).style);
+      },
+      inspect: (open) => this.chaseCamera.setInspect(open),
+      rotate: (dx, dy) => this.chaseCamera.rotateBy(dx, dy),
+    });
   }
 
   /** Starts free drive (alone, as before) or a race against the five opponents. */
@@ -145,14 +159,15 @@ export class Game {
     this.mode = mode;
     this.started = true;
     if (mode === 'race') {
-      this.race = new Race(this.physics.world, this.scene, this.track, this.car, this.raceLaps);
+      const choice = carById(this.carChoice);
+      this.race = new Race(this.physics.world, this.scene, this.track, this.car, this.raceLaps, choice.style, opponentsFor(choice));
       this.raceHud.show(this.race);
       this.miniMap.setCars(
         this.race.racers.map((r) => ({ name: r.name, object: r.car.object, colour: r.style.paint, isPlayer: r.isPlayer })),
       );
     } else {
       this.car.setSpawn(this.track.spawnPosition, this.track.spawnHeading);
-      this.miniMap.setCars([{ name: 'You', object: this.car.object, colour: PLAYER_STYLE.paint, isPlayer: true }]);
+      this.miniMap.setCars([{ name: 'You', object: this.car.object, colour: this.car.style.paint, isPlayer: true }]);
     }
     this.chaseCamera.startChase();
   }
@@ -224,6 +239,7 @@ export class Game {
     if (this.started) this.miniMap.draw();
 
     const speed = this.car.forwardSpeed;
+    this.chaseCamera.frameAbove(this.hud.carPanelTop, window.innerHeight); // car-selection screen: the car above the panel
     this.chaseCamera.update(this.car.object, speed, dt);
     this.environment.update(this.car.object.position);
     this.hud.setSpeed(this.car.speedKmh, Math.abs(speed) / CAR.topSpeed);
@@ -253,6 +269,9 @@ export class Game {
           started: this.started,
           mode: this.mode,
           paused: this.paused,
+          carChoice: this.carChoice,
+          /** Where the camera is (the car-selection tests check that dragging turns it round the car). */
+          camera: this.chaseCamera.camera.position.toArray(),
           race: race
             ? {
                 phase: race.phase,

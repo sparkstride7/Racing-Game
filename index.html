@@ -117,9 +117,24 @@
             <span class="btn-title">FREE DRIVE</span><span class="btn-sub">Practise alone</span>
           </button>
         </div>
+        <!-- Car selection (after RACE): the six cars; the real 3D car in the middle of the screen changes as you choose -->
+        <div id="car-select" class="car-select" hidden>
+          <p class="car-select-title">Choose your car</p>
+          <div class="car-info" aria-live="polite">
+            <span id="car-info-number" class="car-info-number"></span>
+            <span class="car-info-text"><span id="car-info-name" class="car-info-name"></span><span id="car-info-detail" class="car-info-detail"></span></span>
+          </div>
+          <!-- One card per car (filled in by src/ui/CarSelect.ts from the car list) -->
+          <div id="car-options" class="car-options" role="radiogroup" aria-label="Choose your car"></div>
+          <p class="car-rotate-hint">Drag to turn the car</p>
+          <div class="car-actions">
+            <button id="car-back" class="btn">Back</button>
+            <button id="car-start" class="btn primary">START RACE</button>
+          </div>
+        </div>
         <button id="sound-settings-button" class="btn small" hidden>🔊 Sound settings</button>
         <p id="help-keyboard" class="help">
-          <b>Enter</b> race &nbsp; <b>F</b> free drive &nbsp; <b>Esc / P</b> pause &nbsp; <b>M</b> sound on/off<br />
+          <b>Enter</b> race (choose car) &nbsp; <b>F</b> free drive &nbsp; <b>Esc / P</b> pause &nbsp; <b>M</b> sound on/off<br />
           <b>W / ↑</b> accelerate &nbsp; <b>S / ↓</b> brake &amp; reverse &nbsp; <b>A D / ← →</b> steer<br />
           <b>Space</b> handbrake &nbsp; <b>R</b> reset car
         </p>

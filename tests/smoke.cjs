@@ -180,7 +180,7 @@ async function raceTest(browser) {
   console.log('\n— Race (desktop) —');
   // ?laps=2 keeps the test short; real races are 3 laps.
   const { context, page, errors } = await openGame(browser, { viewport: { width: 1280, height: 720 } }, '?laps=2');
-  await page.keyboard.press('Enter');
+  await startRace(page, 'key');
   await drive(page, 0.3);
   const early = await page.locator('#countdown').textContent();
   check('no "FINAL LAP" banner before the countdown', early !== 'FINAL LAP', `shows "${early}"`);
@@ -243,7 +243,7 @@ async function iphoneRaceTest(browser) {
   console.log('\n— iPhone race (touch) —');
   const { context, page, errors } = await openGame(browser, devices['iPhone 13 landscape']);
   const cdp = await context.newCDPSession(page);
-  await page.locator('#mode-race').tap();
+  await startRace(page, 'tap');
   await drive(page, 1.2);
   await page.screenshot({ path: path.join(OUT, 'iphone-5-race-countdown.png') });
   check('race starts from the RACE button', (await state(page)).mode === 'race');
@@ -295,7 +295,8 @@ async function hudLayoutTest(browser) {
       if (mode === 'free') {
         await leaveToMenu(page, true);
       }
-      await page.locator(mode === 'race' ? '#mode-race' : '#mode-free').tap();
+      if (mode === 'race') await startRace(page, 'tap');
+      else await page.locator('#mode-free').tap();
       await sleep(600);
       const boxes = {};
       for (const [label, selector] of Object.entries(HUD_PARTS)) {
@@ -327,7 +328,7 @@ async function hudLayoutTest(browser) {
         check(`${name}: results screen fits the screen width`, ok, results ? `${Math.round(results.width)} px wide on a ${vp.width} px screen` : 'results not shown');
         await page.locator('#results-menu').tap();
         await sleep(300);
-        await page.locator('#mode-race').tap(); // back into the race so the next screenshot matches
+        await startRace(page, 'tap'); // back into the race so the next screenshot matches
         await sleep(300);
       }
       const file = `layout-${name.replace(/\s+/g, '-')}-${mode}.png`;
@@ -336,6 +337,27 @@ async function hudLayoutTest(browser) {
     }
     await context.close();
   }
+}
+
+/**
+ * Starts a race from the main menu: RACE, then START RACE on the car-selection screen.
+ * `how` is 'key' (Enter, arrows, Enter), 'click' (mouse) or 'tap' (touch); `car` picks one of the six cars first
+ * (by its id, e.g. 'volt'), otherwise the car already selected is used.
+ */
+async function startRace(page, how, car) {
+  if (how === 'key') {
+    await page.keyboard.press('Enter');
+    for (let i = 0; car && i < 6; i++) {
+      if ((await page.locator('.car-option[aria-checked="true"]').getAttribute('data-car')) === car) break;
+      await page.keyboard.press('ArrowRight');
+    }
+    await page.keyboard.press('Enter');
+    return;
+  }
+  const press = (selector) => (how === 'tap' ? page.locator(selector).tap() : page.locator(selector).click());
+  await press('#mode-race');
+  if (car) await press(`.car-option[data-car="${car}"]`);
+  await press('#car-start');
 }
 
 /** Pause → Main Menu → "Leave": back to the main menu (by touch with `tap`, otherwise by mouse). */
@@ -362,7 +384,7 @@ async function pauseTest(browser) {
   console.log('\n— Pause menu (desktop) —');
   const { context, page, errors } = await openGame(browser, { viewport: { width: 1280, height: 720 } }, '?laps=2');
   const visible = (selector) => page.locator(selector).isVisible();
-  await page.keyboard.press('Enter');
+  await startRace(page, 'key');
   await drive(page, 1.2);
   check('pause button is shown while racing', await visible('#pause-button'));
 
@@ -480,7 +502,7 @@ async function iphonePauseTest(browser) {
     const { context, page, errors } = await openGame(browser, devices[name]);
     const cdp = await context.newCDPSession(page);
     const file = name.replace(/\s+/g, '-');
-    await page.locator('#mode-race').tap();
+    await startRace(page, 'tap');
     while ((await state(page)).race.time < 0.2) await sleep(40);
     await holdTouch(page, cdp, '[data-action="gas"]', 1500);
     await page.locator('#pause-button').tap();
@@ -541,7 +563,7 @@ const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const near = (px, hex, tol = 40) => px[3] > 200 && hexRgb(hex).every((v, i) => Math.abs(v - px[i]) <= tol);
 
 /** Checks the mini-map against the game: one arrow per car, right colour, right place, right direction. */
-async function checkMiniMap(page, label) {
+async function checkMiniMap(page, label, paints = PAINT) {
   const s = await state(page);
   const m = s.miniMap;
   const box = await page.locator('#minimap').boundingBox();
@@ -562,7 +584,7 @@ async function checkMiniMap(page, label) {
     // Direction: the arrow must point the same way as the car.
     const expected = Math.atan2(Math.cos(car.heading), Math.sin(car.heading));
     if (Math.abs(Math.atan2(Math.sin(mk.angle - expected), Math.cos(mk.angle - expected))) > 0.02) problems.push(`${car.name} arrow points the wrong way`);
-    if (mk.colour !== PAINT[car.name]) problems.push(`${car.name} arrow is ${mk.colour}, car is ${PAINT[car.name]}`);
+    if (mk.colour !== paints[car.name]) problems.push(`${car.name} arrow is ${mk.colour}, car is ${paints[car.name]}`);
     if (mk.isPlayer !== (car.name === 'You')) problems.push(`${car.name} highlighted wrongly`);
   }
   // What is really drawn: your arrow (on top) shows your red at its centre; an opponent's colour shows where
@@ -581,7 +603,7 @@ async function miniMapTest(browser) {
   console.log('\n— Mini-map (desktop) —');
   const { context, page, errors } = await openGame(browser, { viewport: { width: 1280, height: 720 } }, '?laps=2');
   check('mini-map hidden on the main menu', !(await page.locator('#minimap').isVisible()));
-  await page.keyboard.press('Enter');
+  await startRace(page, 'key');
   await drive(page, 0.5);
   check('mini-map shown in the race', await page.locator('#minimap').isVisible());
   let m = await checkMiniMap(page, 'on the grid');
@@ -645,8 +667,15 @@ async function iphoneMiniMapTest(browser) {
     const { context, page, errors } = await openGame(browser, devices[name]);
     const cdp = await context.newCDPSession(page);
     const file = name.replace(/\s+/g, '-');
-    await page.locator('#mode-race').tap();
-    while ((await state(page)).race.time < 0.2) await sleep(40);
+    await startRace(page, 'tap');
+    // Wait until the race is really under way (countdown over, race clock past 0.2 s) before checking the map.
+    // A slow machine can take a while to get there; if the race never starts, stop with the reason.
+    await page
+      .waitForFunction(() => { const r = window.__game.state().race; return !!r && r.time >= 0.2; }, null, { timeout: 60000, polling: 50 })
+      .catch(async () => {
+        const s = await state(page);
+        throw new Error(`${name}: the race did not start within 60 s (mode ${s.mode}, race ${s.race ? `phase ${s.race.phase}, clock ${s.race.time.toFixed(2)} s` : 'not created'})`);
+      });
     await holdTouch(page, cdp, '[data-action="gas"]', 2500);
     const box = await page.locator('#minimap').boundingBox();
     check(`${name}: mini-map is small (${Math.round(box.width)}×${Math.round(box.height)} px)`, box.width <= 130 && box.height <= 150 && box.width >= 80);
@@ -658,13 +687,345 @@ async function iphoneMiniMapTest(browser) {
     // Turn the phone mid-race: the map moves to its other spot and redraws to fit.
     const vp = page.viewportSize();
     await page.setViewportSize({ width: vp.height, height: vp.width });
-    await sleep(500);
+    // Wait (up to 5 s) until the map has actually been redrawn for its new size: the size the map last drew at
+    // equals its size on screen now. The map redraws the circuit and every arrow in that same step. Instead of a
+    // fixed pause, which a slow machine (a few frames a second) can overrun. If it never happens, the "redrawn" check
+    // below fails and says how long it waited and which sizes it saw.
+    const waitStart = Date.now();
+    const redrawn = await page
+      .waitForFunction(() => {
+        const b = document.getElementById('minimap').getBoundingClientRect();
+        const m = window.__game.state().miniMap;
+        return b.width > 0 && Math.abs(m.width - b.width) < 1 && Math.abs(m.height - b.height) < 1;
+      }, null, { timeout: 5000, polling: 50 })
+      .then(() => true, () => false);
+    const waited = Date.now() - waitStart;
     const turned = await page.locator('#minimap').boundingBox();
     const vp2 = page.viewportSize();
     check(`${name} → turned: mini-map fits on screen`, turned.x >= 0 && turned.y >= 0 && turned.x + turned.width <= vp2.width && turned.y + turned.height <= vp2.height, `${Math.round(turned.width)}×${Math.round(turned.height)} px`);
     const m = await checkMiniMap(page, `${name} → turned`);
-    check(`${name} → turned: map redrawn at its new size`, Math.abs(m.width - turned.width) < 1 && Math.abs(m.height - turned.height) < 1);
+    check(
+      `${name} → turned: map redrawn at its new size`,
+      Math.abs(m.width - turned.width) < 1 && Math.abs(m.height - turned.height) < 1,
+      redrawn
+        ? `redrawn ${waited} ms after turning`
+        : `NOT redrawn within 5 s: map still drawn at ${Math.round(m.width)}×${Math.round(m.height)} px, shown at ${Math.round(turned.width)}×${Math.round(turned.height)} px`,
+    );
     await page.screenshot({ path: path.join(OUT, `minimap-${file}-turned.png`) });
+    check(`${name}: no errors in the browser console`, errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+}
+
+/** The six cars, in the order shown on the car-selection screen (name, race number, paint, 3D model). */
+const CARS = [
+  { id: 'blaze', name: 'Blaze', number: 7, paint: '#e3262f', body: 'exotic', colorName: 'Red', modelName: 'Sports car' },
+  { id: 'nova', name: 'Nova', number: 1, paint: '#6b2fd6', body: 'exotic', colorName: 'Violet', modelName: 'Sports car' },
+  { id: 'ember', name: 'Ember', number: 22, paint: '#ff6a00', body: 'exotic', colorName: 'Orange', modelName: 'Sports car' },
+  { id: 'frost', name: 'Frost', number: 3, paint: '#e9eef3', body: 'exotic', colorName: 'White', modelName: 'Sports car' },
+  { id: 'volt', name: 'Volt', number: 11, paint: '#ffc400', body: 'volt', colorName: 'Yellow', modelName: 'VOLT GT' },
+  { id: 'jade', name: 'Jade', number: 45, paint: '#0f8a5f', body: 'exotic', colorName: 'Green', modelName: 'Sports car' },
+];
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+
+/** Race numbers shown on the leaderboard, by driver (e.g. { You: '#7', Nova: '#1', ... }). */
+async function leaderboardNumbers(page) {
+  const rows = await page.$$eval('#standings li', (lis) => lis.map((li) => [li.children[2].textContent, li.children[3].textContent]));
+  return Object.fromEntries(rows);
+}
+
+const rgbHex = (rgb) => '#' + rgb.match(/\d+/g).slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join('');
+
+/** Colour of each driver's dot on the leaderboard, by driver (e.g. { You: '#e3262f', ... }). */
+async function leaderboardColours(page) {
+  const rows = await page.$$eval('#standings li', (lis) => lis.map((li) => [li.children[2].textContent, getComputedStyle(li.children[1]).backgroundColor]));
+  return Object.fromEntries(rows.map(([n, c]) => [n, rgbHex(c)]));
+}
+
+/** The results table: each row's driver name and dot colour, in finishing order. */
+async function resultsRows(page) {
+  const rows = await page.$$eval('#results-body tr', (trs) => trs.map((tr) => { const td = tr.children[1]; return [td.textContent.trim(), getComputedStyle(td.querySelector('.dot')).backgroundColor, tr.classList.contains('me')]; }));
+  return rows.map(([name, c, me]) => ({ name, colour: rgbHex(c), me }));
+}
+
+/**
+ * The field when the player drives `car`: the player in that car; the opponents are the other five cars, each once.
+ * With Blaze (the player's original car) that is exactly the five unchanged opponents; with an opponent's car,
+ * that opponent races in Blaze (red, #7) instead. Returns { driverName: car }.
+ */
+function expectedField(car) {
+  const field = { You: car };
+  for (const c of CARS.slice(1)) field[c.id === car.id ? 'Blaze' : c.name] = c.id === car.id ? CARS[0] : c;
+  return field;
+}
+
+/** In a race: every car (yours and the five opponents') has the right model, paint, number, leaderboard and map entry. */
+async function checkRaceCars(page, car, label) {
+  const s = await state(page);
+  const field = expectedField(car);
+  const cars = s.carModels.cars;
+  const me = cars.find((c) => c.name === 'You');
+  check(
+    `${label}: you drive ${car.name} #${car.number} (${car.modelName}, ${car.colorName}) with its race numbers`,
+    me.kind === 'model' && me.body === car.body && hex(me.paint) === car.paint && me.number === car.number && me.numbers,
+    JSON.stringify(me),
+  );
+  const rivals = cars.filter((c) => c.name !== 'You');
+  const wrong = rivals.filter((c) => { const e = field[c.name]; return !e || c.kind !== 'model' || c.body !== e.body || hex(c.paint) !== e.paint || c.number !== e.number || !c.numbers; });
+  check(
+    `${label}: the 5 opponents are the other five cars, each with its own model, colour and number`,
+    rivals.length === 5 && wrong.length === 0 && new Set(cars.map((c) => c.number)).size === 6,
+    rivals.map((c) => `${c.name} #${c.number} ${c.body}`).join(', '),
+  );
+  const numbers = await leaderboardNumbers(page);
+  check(`${label}: leaderboard shows each driver's car number`, Object.entries(field).every(([name, c]) => numbers[name] === `#${c.number}`), JSON.stringify(numbers));
+  const dots = await leaderboardColours(page);
+  check(`${label}: leaderboard shows each driver's car colour`, Object.keys(dots).length === 6 && Object.entries(field).every(([name, c]) => dots[name] === c.paint), JSON.stringify(dots));
+  await checkMiniMap(page, label, Object.fromEntries(Object.entries(field).map(([name, c]) => [name, c.paint])));
+  return s;
+}
+
+/** The car shown and chosen, as the selection screen and the game see it. */
+async function carScreen(page) {
+  return page.evaluate(() => {
+    const s = window.__game.state();
+    return {
+      open: !document.getElementById('car-select').hidden,
+      checked: document.querySelector('.car-option[aria-checked="true"]')?.getAttribute('data-car') ?? null,
+      shown: s.carModels.player,
+      saved: s.carChoice,
+      info: [document.getElementById('car-info-name').textContent, document.getElementById('car-info-number').textContent, document.getElementById('car-info-detail').textContent],
+    };
+  });
+}
+
+/** The camera's angle round the car (radians) and height above it, from the game's state. */
+async function cameraAround(page) {
+  const s = await state(page);
+  const [x, y, z] = s.camera;
+  return { angle: Math.atan2(x - s.position.x, z - s.position.z), height: y - s.position.y };
+}
+const angleBetween = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+async function carSelectTest(browser) {
+  console.log('\n— Car selection (desktop) —');
+  const { context, page, errors } = await openGame(browser, { viewport: { width: 1280, height: 720 } }, '?laps=2');
+  const visible = (selector) => page.locator(selector).isVisible();
+  let c = await carScreen(page);
+  check('first-time player: the original red car (Blaze #7) is shown on the menu', c.saved === 'blaze' && c.shown.number === 7 && hex(c.shown.paint) === '#e3262f', JSON.stringify(c));
+
+  await page.locator('#mode-race').click();
+  c = await carScreen(page);
+  check('RACE opens the car-selection screen', c.open && !(await visible('#mode-buttons')) && (await visible('#car-start')) && (await visible('#car-back')));
+  const cards = await page.$$eval('.car-option', (els) => els.map((e) => ({ id: e.dataset.car, name: e.querySelector('.car-name').textContent, number: e.querySelector('.car-number').textContent, colour: getComputedStyle(e).getPropertyValue('--car-colour').trim() })));
+  check('all six cars are offered, with their names and numbers', cards.map((x) => `${x.name} ${x.number}`).join(', ') === CARS.map((x) => `${x.name} #${x.number}`).join(', '), cards.map((x) => `${x.name} ${x.number}`).join(', '));
+  check('each card shows its car\'s colour', cards.every((x, i) => x.colour === CARS[i].paint), cards.map((x) => x.colour).join(' '));
+  check('first-time player: Blaze is selected', c.checked === 'blaze');
+
+  // Select each of the six cars: the card is marked, its details are shown, and the real 3D car changes to it.
+  for (const car of CARS) {
+    await page.locator(`.car-option[data-car="${car.id}"]`).click();
+    await sleep(1200);
+    c = await carScreen(page);
+    check(
+      `select ${car.name}: card marked, "${car.name} #${car.number} · ${car.colorName} · ${car.modelName}" shown, and the 3D car is ${car.name}`,
+      c.checked === car.id && c.info[0] === car.name && c.info[1] === `#${car.number}` && c.info[2] === `${car.colorName} · ${car.modelName}` &&
+        c.shown.kind === 'model' && c.shown.body === car.body && hex(c.shown.paint) === car.paint && c.shown.number === car.number && c.shown.numbers,
+      JSON.stringify(c),
+    );
+    await page.screenshot({ path: path.join(OUT, `car-select-desktop-${car.id}.png`) });
+  }
+  check('previewing does not change the remembered car until START RACE', (await carScreen(page)).saved === 'blaze');
+
+  // Turn the car: drag across (round the car) and down (look from higher).
+  const before = await cameraAround(page);
+  const box = await page.locator('#start-screen').boundingBox();
+  await page.mouse.move(box.width * 0.5, box.height * 0.3);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.width * 0.5 - i * 25, box.height * 0.3 + i * 6);
+  await page.mouse.up();
+  await sleep(900);
+  const after = await cameraAround(page);
+  check('dragging turns the car round (the camera circles it)', angleBetween(after.angle, before.angle) > 1.2, `turned ${(angleBetween(after.angle, before.angle) * 57.3).toFixed(0)}°`);
+  check('dragging down looks at the car from higher up', after.height > before.height + 0.15, `camera ${before.height.toFixed(2)} → ${after.height.toFixed(2)} m above the car`);
+  await page.screenshot({ path: path.join(OUT, 'car-select-desktop-turned.png') });
+  // A drag that starts on a button does not turn the car.
+  const b2 = await page.locator('#car-start').boundingBox();
+  const at = await cameraAround(page);
+  await page.mouse.move(b2.x + 10, b2.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(b2.x - 200, b2.y + 10);
+  await page.mouse.up();
+  check('a drag starting on a button does not turn the car', angleBetween((await cameraAround(page)).angle, at.angle) < 0.15);
+  check('(that drag did not start the race either)', (await state(page)).mode === null);
+
+  await page.locator('#car-back').click();
+  await sleep(600);
+  c = await carScreen(page);
+  check('Back returns to the main menu and shows the car chosen before (Blaze)', !c.open && (await visible('#mode-buttons')) && c.shown.number === 7 && c.saved === 'blaze', JSON.stringify(c));
+
+  // Confirm Volt and race with it: the approved VOLT GT model.
+  await startRace(page, 'click', 'volt');
+  await drive(page, 0.5);
+  check('START RACE confirms the car and starts the race', (await state(page)).mode === 'race' && (await state(page)).carChoice === 'volt' && !(await carScreen(page)).open);
+  await checkRaceCars(page, CARS[4], 'race with Volt');
+  await page.screenshot({ path: path.join(OUT, 'car-select-race-volt-grid.png') });
+  await page.keyboard.down('ArrowUp');
+  while ((await state(page)).race.time < 0.05) await sleep(40);
+  await drive(page, 3);
+  let s = await state(page);
+  check('the Volt is the car you drive (it moves with your controls)', s.race.cars.find((x) => x.name === 'You').speedKmh > 60, `${s.race.cars.find((x) => x.name === 'You').speedKmh.toFixed(0)} km/h`);
+  console.log(`      per frame racing in the Volt: ${s.drawCalls} draw calls, ${Math.round(s.triangles / 1000)}k triangles`);
+  check('race in the Volt stays within the iPhone performance budget', s.drawCalls < 400 && s.triangles < 600000);
+  await page.screenshot({ path: path.join(OUT, 'car-select-race-volt-chase.png') });
+  await page.keyboard.press('Escape');
+  await sleep(150);
+  const a = await state(page);
+  await sleep(800);
+  check('pause menu freezes the race in the Volt', a.paused && frozenSnapshot(a) === frozenSnapshot(await state(page)));
+  await page.locator('#pause-restart').click();
+  await page.locator('#confirm-ok').click();
+  await page.keyboard.up('ArrowUp');
+  await drive(page, 0.3);
+  check('Restart Race keeps the Volt (no need to choose again)', (await state(page)).carModels.player.body === 'volt' && (await state(page)).race.phase === 'countdown');
+  await page.evaluate(() => window.__game.placeBeforeFinish(5));
+  await page.locator('#results').waitFor({ state: 'visible', timeout: 60000 });
+  check('results list the six different cars', (await page.locator('#results-body tr').count()) === 6);
+  await page.locator('#race-again').click();
+  await drive(page, 0.3);
+  check('Race Again keeps the Volt', (await state(page)).carModels.player.body === 'volt' && (await state(page)).race.phase === 'countdown');
+
+  // Free Drive uses the last-confirmed car.
+  await leaveToMenu(page, false);
+  await page.keyboard.press('KeyF');
+  await drive(page, 0.5);
+  check('Free Drive uses the last-confirmed car (Volt)', (await state(page)).mode === 'free' && (await state(page)).carModels.player.body === 'volt');
+  await checkMiniMap(page, 'free drive in the Volt', { You: '#ffc400' });
+
+  // Start a race with each of the six cars (keyboard: arrows choose, Enter confirms).
+  for (const car of CARS) {
+    await leaveToMenu(page, false);
+    await startRace(page, 'key', car.id);
+    await drive(page, 0.5);
+    s = await state(page);
+    check(`keyboard: race starts with ${car.name}`, s.mode === 'race' && s.carChoice === car.id);
+    await checkRaceCars(page, car, `race with ${car.name}`);
+    if (car.id === 'blaze') {
+      const rivals = s.carModels.cars.filter((x) => x.name !== 'You').map((x) => `${x.name} #${x.number} ${x.body} ${hex(x.paint)}`).join(', ');
+      check('with the original car the 5 AI opponents are exactly as before', rivals === 'Nova #1 exotic #6b2fd6, Ember #22 exotic #ff6a00, Frost #3 exotic #e9eef3, Volt #11 volt #ffc400, Jade #45 exotic #0f8a5f', rivals);
+    } else {
+      const swapped = s.carModels.cars.find((x) => x.name === 'Blaze');
+      check(`race with ${car.name}: the AI ${car.name} would have driven races in Blaze (red #7) instead, and no AI is named ${car.name}`,
+        !!swapped && swapped.number === 7 && hex(swapped.paint) === '#e3262f' && swapped.body === 'exotic' && !s.carModels.cars.some((x) => x.name === car.name), JSON.stringify(swapped));
+    }
+    // Finish the race: the results table lists all six drivers, each with their car's colour.
+    await page.evaluate(() => window.__game.placeBeforeFinish(5));
+    await page.locator('#results').waitFor({ state: 'visible', timeout: 60000 });
+    const field = expectedField(car);
+    const rows = await resultsRows(page);
+    check(`race with ${car.name}: results list all six drivers with their cars' colours (you in ${car.colorName})`,
+      rows.length === 6 && new Set(rows.map((r) => r.name)).size === 6 && rows.every((r) => field[r.name] && r.colour === field[r.name].paint && r.me === (r.name === 'You')),
+      rows.map((r) => `${r.name} ${r.colour}`).join(', '));
+    await page.screenshot({ path: path.join(OUT, `car-select-results-${car.id}.png`) });
+    await page.locator('#results-menu').click();
+    await page.locator('#mode-race').waitFor({ state: 'visible' });
+    await sleep(300);
+    // Free Drive with the same car.
+    await page.keyboard.press('KeyF');
+    await drive(page, 0.6);
+    s = await state(page);
+    const me = s.carModels.player;
+    check(`Free Drive with ${car.name}: you drive ${car.name} #${car.number} (${car.modelName}, ${car.colorName})`,
+      s.mode === 'free' && me.kind === 'model' && me.body === car.body && hex(me.paint) === car.paint && me.number === car.number && me.numbers, JSON.stringify(me));
+    await checkMiniMap(page, `Free Drive with ${car.name}`, { You: car.paint });
+    if (car.id === 'frost' || car.id === 'jade') await page.screenshot({ path: path.join(OUT, `car-select-free-${car.id}.png`) });
+  }
+
+  // Close and reopen the game: the choice is remembered.
+  await page.reload();
+  await page.waitForFunction(() => window.__game && window.__game.ready && !document.querySelector('#mode-race').closest('[hidden]'), null, { timeout: 120000 });
+  c = await carScreen(page);
+  check('after reopening: the last car (Jade) is remembered and shown', c.saved === 'jade' && c.shown.number === 45, JSON.stringify(c));
+  await page.locator('#mode-race').click();
+  check('after reopening: the selection screen shows Jade selected', (await carScreen(page)).checked === 'jade');
+  await page.keyboard.press('Escape');
+  check('Esc goes back to the main menu', !(await carScreen(page)).open && (await visible('#mode-buttons')));
+  check('no errors in the browser console', errors.length === 0, errors.join(' | '));
+  await context.close();
+
+  // A browser that blocks saving: still starts with Blaze and still lets you choose.
+  console.log('\n— Car selection when the browser blocks saving —');
+  const blocked = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await blocked.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+  });
+  const bp = await blocked.newPage();
+  const berrors = [];
+  bp.on('pageerror', (e) => berrors.push(e.message));
+  await bp.goto(URL + '?laps=2');
+  await bp.waitForFunction(() => window.__game && window.__game.ready, null, { timeout: 60000 });
+  await bp.waitForFunction(() => !document.querySelector('#mode-race').closest('[hidden]'), null, { timeout: 60000 });
+  check('blocked storage: Blaze by default', (await carScreen(bp)).saved === 'blaze');
+  await startRace(bp, 'click', 'frost');
+  await sleep(500);
+  check('blocked storage: choosing Frost still works', (await state(bp)).carModels.player.number === 3 && (await state(bp)).mode === 'race');
+  check('blocked storage: no errors', berrors.length === 0, berrors.join(' | '));
+  await blocked.close();
+}
+
+/** The car-selection screen on iPhone sizes: fits, easy to tap, room to see the car, and works by touch. */
+async function iphoneCarSelectTest(browser) {
+  console.log('\n— Car selection on iPhone (touch) —');
+  const screens = ['iPhone SE', 'iPhone SE landscape', 'iPhone 13', 'iPhone 13 landscape', 'iPhone 14 Pro Max', 'iPhone 14 Pro Max landscape'];
+  for (const name of screens) {
+    const { context, page, errors } = await openGame(browser, devices[name]);
+    const file = name.replace(/\s+/g, '-');
+    await page.locator('#mode-race').tap();
+    await sleep(1500);
+    const vp = page.viewportSize();
+    const parts = await page.locator('#car-select .btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }));
+    const panel = await page.locator('#car-select').boundingBox();
+    const logo = (await page.locator('.logo').isVisible()) ? await page.locator('.logo').boundingBox() : null;
+    const problems = [];
+    if (parts.length !== 8) problems.push(`${parts.length} buttons (expected 6 cars + Back + START RACE)`);
+    for (const r of parts) {
+      if (r.x < 0 || r.y < 0 || r.x + r.w > vp.width + 0.5 || r.y + r.h > vp.height + 0.5) problems.push('a button goes off screen');
+      if (r.h < 44) problems.push(`a button is only ${Math.round(r.h)} px tall`);
+      if (r.x < panel.x - 0.5 || r.x + r.w > panel.x + panel.width + 0.5 || r.y + r.h > panel.y + panel.height + 0.5) problems.push('a button sticks out of the panel');
+    }
+    const startText = await page.locator('#car-start').evaluate((e) => e.getBoundingClientRect().height < 2.2 * parseFloat(getComputedStyle(e).fontSize) + 30);
+    if (!startText) problems.push('START RACE wraps onto two lines');
+    for (let i = 0; i < parts.length; i++)
+      for (let j = i + 1; j < parts.length; j++) {
+        const p = parts[i], q = parts[j];
+        if (p.x < q.x + q.w - 0.5 && q.x < p.x + p.w - 0.5 && p.y < q.y + q.h - 0.5 && q.y < p.y + p.h - 0.5) problems.push('two buttons overlap');
+      }
+    if (logo && panel.y < logo.y + logo.height) problems.push('the panel overlaps the logo');
+    // Room left for the 3D car between the logo (or the top of the screen) and the panel, and the car really shown there.
+    const room = panel.y - (logo ? logo.y + logo.height : 0);
+    if (room < 140) problems.push(`only ${Math.round(room)} px left for the car`);
+    await page.screenshot({ path: path.join(OUT, `car-select-${file}.png`) });
+    check(`${name} (${vp.width}×${vp.height}): all six cars and both buttons fit, easy to tap, room to see the car`, problems.length === 0, problems.join('; ') || `${Math.round(room)} px for the car`);
+    if (name === 'iPhone SE' || name === 'iPhone 13 landscape' || name === 'iPhone 14 Pro Max') {
+      await page.locator('.car-option[data-car="volt"]').tap();
+      await sleep(800);
+      let c = await carScreen(page);
+      check(`${name}: tapping Volt shows the VOLT GT #11`, c.checked === 'volt' && c.shown.body === 'volt' && c.shown.number === 11, JSON.stringify(c.shown));
+      // Turn the car with a finger.
+      const cdp = await context.newCDPSession(page);
+      const before = await cameraAround(page);
+      const x0 = vp.width * 0.7, y0 = Math.max(20, panel.y * 0.5);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 - i * 18, y: y0 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(600);
+      check(`${name}: a finger drag turns the car`, angleBetween((await cameraAround(page)).angle, before.angle) > 0.6, `turned ${(angleBetween((await cameraAround(page)).angle, before.angle) * 57.3).toFixed(0)}°`);
+      await page.screenshot({ path: path.join(OUT, `car-select-${file}-volt.png`) });
+      await page.locator('#car-start').tap();
+      await sleep(800);
+      await checkRaceCars(page, CARS[4], `${name}: race with Volt by touch`);
+      await page.screenshot({ path: path.join(OUT, `car-select-${file}-race-volt.png`) });
+    }
     check(`${name}: no errors in the browser console`, errors.length === 0, errors.join(' | '));
     await context.close();
   }
@@ -698,10 +1059,10 @@ async function audioTest(browser) {
   check('sound settings panel closes', !(await page.locator('#sound-panel').isVisible()));
 
   // Start a race: sound switches on.
-  await page.locator('#mode-race').click();
+  await startRace(page, 'click');
   await drive(page, 0.3);
   let s = await state(page);
-  check('sound starts when the player taps RACE', s.audio.ready && s.audio.contextState === 'running', s.audio.contextState);
+  check('sound starts when the player starts the race', s.audio.ready && s.audio.contextState === 'running', s.audio.contextState);
   check('no music during the countdown', !s.audio.musicPlaying);
   const idleFrequency = s.audio.engineFrequency;
   const beepsBefore = s.audio.counts.beep; // the volume preview may have beeped once
@@ -910,7 +1271,7 @@ async function persistenceTest(browser) {
   check('panel says the saved settings were restored', a.storageStatus === 'restored' && (await tab.page.locator('#sound-save-status').textContent()).includes('restored'));
   await tab.page.locator('#sound-done').tap();
   const before = await stored(tab.page);
-  await tab.page.locator('#mode-race').tap(); // sound switches on
+  await startRace(tab.page, 'tap'); // sound switches on
   await sleep(500);
   a = (await state(tab.page)).audio;
   check(
@@ -1039,7 +1400,7 @@ async function iphoneTest(browser) {
   const server = await startServer();
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
-    const sections = { desktopTest, circuitTest, raceTest, pauseTest, miniMapTest, audioTest, sliderTest, persistenceTest, iphoneTest, iphoneRaceTest, iphonePauseTest, iphoneMiniMapTest, hudLayoutTest };
+    const sections = { desktopTest, circuitTest, raceTest, pauseTest, miniMapTest, carSelectTest, audioTest, sliderTest, persistenceTest, iphoneTest, iphoneRaceTest, iphonePauseTest, iphoneMiniMapTest, iphoneCarSelectTest, hudLayoutTest };
     // Run one section with e.g. ONLY=hudLayoutTest npm run test:e2e
     for (const [name, run] of Object.entries(sections)) {
       if (!process.env.ONLY || process.env.ONLY === name) await run(browser);
